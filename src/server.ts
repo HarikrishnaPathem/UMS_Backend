@@ -6,15 +6,9 @@ import { env } from "./config/env.js";
 
 import { logger } from "./config/logger.js";
 
-import {
-  connectDatabase,
-  disconnectDatabase,
-} from "./config/database.js";
+import { connectDatabase, disconnectDatabase } from "./config/database.js";
 
-import {
-  connectRedis,
-  disconnectRedis,
-} from "./config/redis.js";
+import { connectRedis, disconnectRedis } from "./config/redis.js";
 
 let server: Server | undefined;
 
@@ -30,75 +24,55 @@ async function startServer(): Promise<void> {
     // Connect Redis if enabled.
     await connectRedis();
 
-    server = app.listen(
-      env.PORT,
-      env.HOST,
-      () => {
-        console.log("");
-        console.log(
-          "==========================================",
-        );
-        console.log("       UMS BACKEND STARTED");
-        console.log(
-          "==========================================",
-        );
-        console.log(`Application : ${env.APP_NAME}`);
-        console.log(`Version     : ${env.APP_VERSION}`);
-        console.log(`Environment : ${env.NODE_ENV}`);
-        console.log(`Node.js     : ${process.version}`);
-        console.log("PostgreSQL  : Connected");
-        console.log(
-          `Redis       : ${
-            env.REDIS_ENABLED
-              ? "Connected"
-              : "Disabled"
-          }`,
-        );
-        console.log(
-          `Server      : http://${env.HOST}:${env.PORT}`,
-        );
-        console.log(
-          `Health      : http://${env.HOST}:${env.PORT}${env.API_PREFIX}/health`,
-        );
-        console.log(
-          "==========================================",
-        );
-        console.log("");
-      },
-    );
+    const httpServer = app.listen(env.PORT, env.HOST, () => {
+      console.log("");
+      console.log("==========================================");
+      console.log("       UMS BACKEND STARTED");
+      console.log("==========================================");
+      console.log(`Application : ${env.APP_NAME}`);
+      console.log(`Version     : ${env.APP_VERSION}`);
+      console.log(`Environment : ${env.NODE_ENV}`);
+      console.log(`Node.js     : ${process.version}`);
+      console.log("PostgreSQL  : Connected");
+      console.log(
+        `Redis       : ${env.REDIS_ENABLED ? "Connected" : "Disabled"}`,
+      );
+      console.log(`Server      : http://${env.HOST}:${env.PORT}`);
+      console.log(
+        `Health      : http://${env.HOST}:${env.PORT}${env.API_PREFIX}/health`,
+      );
+      console.log("==========================================");
+      console.log("");
+    });
+
+    server = httpServer;
+
+    httpServer.on("error", (error) => {
+      logger.fatal({ err: error }, "HTTP server error");
+
+      void shutdown("SERVER_ERROR", 1);
+    });
 
     server.on("error", (error) => {
-      logger.fatal(
-        { err: error },
-        "HTTP server error",
-      );
+      logger.fatal({ err: error }, "HTTP server error");
 
       void shutdown("SERVER_ERROR", 1);
     });
   } catch (error) {
-    logger.fatal(
-      { err: error },
-      "Failed to start UMS Backend",
-    );
+    logger.fatal({ err: error }, "Failed to start UMS Backend");
 
     await shutdown("STARTUP_ERROR", 1);
   }
 }
 
-async function shutdown(
-  signal: string,
-  exitCode = 0,
-): Promise<void> {
+async function shutdown(signal: string, exitCode = 0): Promise<void> {
   if (isShuttingDown) {
     return;
   }
 
   isShuttingDown = true;
 
-  logger.info(
-    { signal },
-    "Shutting down UMS Backend",
-  );
+  logger.info({ signal }, "Shutting down UMS Backend");
 
   const timeout = setTimeout(() => {
     process.exit(1);
@@ -131,10 +105,7 @@ async function shutdown(
 
     process.exit(exitCode);
   } catch (error) {
-    logger.error(
-      { err: error },
-      "Shutdown failed",
-    );
+    logger.error({ err: error }, "Shutdown failed");
 
     process.exit(1);
   }
