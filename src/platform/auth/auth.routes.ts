@@ -1,15 +1,11 @@
 import { Router, type Request } from "express";
 import {
-  randomUUID,
   randomBytes,
-  randomInt,
   createHash,
-  createHmac,
   timingSafeEqual,
 } from "node:crypto";
-import { and, eq, gt, desc, sql, asc } from "drizzle-orm";
+import { and, eq, gt, asc } from "drizzle-orm";
 import jwt from "jsonwebtoken";
-import { sendOtpEmail } from "../notifications/services/email.service.js";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import {
@@ -31,6 +27,9 @@ import {
 } from "../../database/schema/auth.schema.js";
 import { AppError } from "../../shared/errors/app-error.js";
 import { authConfig as c } from "./auth.config.js";
+import { createOtpMac } from "./auth.service.js";
+import { idSchema } from "./auth.validation.js";
+import { sendOtpController } from "./auth.controller.js";
 import {
   ROLE_CATEGORY_DETAILS,
   type RoleCategory,
@@ -44,16 +43,7 @@ const fail = (status: number, code: string, message: string): never => {
   throw new AppError(status, code, message);
 };
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
-const mac = (s: string) =>
-  createHmac("sha256", c.AUTH_OTP_SECRET).update(s).digest("hex");
 const future = (seconds: number) => new Date(Date.now() + seconds * 1000);
-const emailSchema = z
-  .string()
-  .trim()
-  .email()
-  .max(254)
-  .transform((v) => v.toLowerCase());
-const idSchema = z.string().uuid();
 const ok = (data: unknown) => ({ success: true, data });
 const limiter = rateLimit({
   windowMs: 60000,
@@ -237,51 +227,7 @@ export async function authenticate(req: Request) {
   if (!s) return fail(401, "INVALID_SESSION", "Session expired or revoked");
   return s;
 }
-authRouter.post("/otp/send", limiter, async (req, res) => {
-  const email = emailSchema.parse(req.body.email);
-  const [u] = await db
-    .select()
-    .from(users)
-    .where(and(eq(users.email, email), eq(users.active, true)));
-  const otp = randomInt(1000000).toString().padStart(6, "0");
-  const challenge = await db.transaction(async (tx) => {
-    if (u) {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${u.id}))`);
-      const [last] = await tx
-        .select()
-        .from(challenges)
-        .where(and(eq(challenges.userId, u.id), eq(challenges.kind, "otp")))
-        .orderBy(desc(challenges.createdAt))
-        .limit(1);
-      if (last && Date.now() - last.createdAt.getTime() < 50000) return null;
-      await tx
-        .update(challenges)
-        .set({ used: true })
-        .where(and(eq(challenges.userId, u.id), eq(challenges.kind, "otp")));
-    }
-    const [row] = await tx
-      .insert(challenges)
-      .values({
-        userId: u?.id,
-        kind: "otp",
-        secret: mac(otp),
-        expiresAt: future(300),
-      })
-      .returning();
-    return row;
-  });
-  if (challenge && u) {
-    await sendOtpEmail(u.email, otp);
-  }
-  res.json(
-    ok({
-      challengeId: challenge?.id ?? randomUUID(),
-      expiresIn: 300,
-      resendAfter: 50,
-      message: "If eligible, a code will be sent.",
-    }),
-  );
-});
+authRouter.post("/otp/send", limiter, sendOtpController);
 authRouter.post("/otp/verify", limiter, async (req, res) => {
   const body = z
     .object({ challengeId: idSchema, otp: z.string().regex(/^\d{6}$/) })
@@ -302,7 +248,7 @@ authRouter.post("/otp/verify", limiter, async (req, res) => {
       return null;
     const valid = timingSafeEqual(
       Buffer.from(row.secret),
-      Buffer.from(mac(body.otp)),
+      Buffer.from(createOtpMac(body.otp)),
     );
     await tx
       .update(challenges)

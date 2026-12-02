@@ -16,35 +16,48 @@ import {
 import { ROLE_CATALOGUE } from "../../platform/authorization/constants/role-catalogue.js";
 
 // ==========================================
-// DEVELOPMENT SUPER ADMIN CONFIGURATION
-// ==========================================
-
-const SUPER_ADMIN_EMAIL = process.env.SUPER_ADMIN_EMAIL || "harikrishna@kernn.ai";
-const SUPER_ADMIN_NAME = process.env.SUPER_ADMIN_NAME || "Harikrishna Pathem";
-const SUPER_ADMIN_ROLE = process.env.SUPER_ADMIN_ROLE || "SUPER_ADMIN";
-
-// ==========================================
 // AUTHENTICATION SEED
 // ==========================================
 
 async function seed(): Promise<void> {
-  // Restrict seed execution to development
-  if (process.env.NODE_ENV !== "development") {
-    throw new Error("Authentication seed is restricted to development");
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.ALLOW_SUPER_ADMIN_SEED !== "true"
+  ) {
+    throw new Error(
+      "Set ALLOW_SUPER_ADMIN_SEED=true to explicitly enable production super-admin seeding",
+    );
   }
 
-  console.log("Starting authentication seed...");
+  const superAdminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const superAdminName = process.env.SUPER_ADMIN_NAME?.trim();
+  const superAdminRoleCode =
+    process.env.SUPER_ADMIN_ROLE?.trim() || "SUPER_ADMIN";
+
+  if (!superAdminEmail || !superAdminName) {
+    throw new Error(
+      "SUPER_ADMIN_EMAIL and SUPER_ADMIN_NAME must be set before seeding",
+    );
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(superAdminEmail)) {
+    throw new Error("SUPER_ADMIN_EMAIL must be a valid email address");
+  }
 
   await db.transaction(async (tx) => {
+    await tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`ums-super-admin-seed:${superAdminEmail}`}))`,
+    );
+
     // ==========================================
-    // 1. CREATE DEVELOPMENT SUPER ADMIN USER
+    // 1. CREATE INITIAL SUPER ADMIN USER
     // ==========================================
 
     await tx
       .insert(users)
       .values({
-        email: SUPER_ADMIN_EMAIL,
-        name: SUPER_ADMIN_NAME,
+        email: superAdminEmail,
+        name: superAdminName,
         active: true,
       })
       .onConflictDoNothing({
@@ -103,7 +116,7 @@ async function seed(): Promise<void> {
     const [superAdminUser] = await tx
       .select()
       .from(users)
-      .where(eq(users.email, SUPER_ADMIN_EMAIL))
+      .where(eq(users.email, superAdminEmail))
       .limit(1);
 
     if (!superAdminUser) {
@@ -117,7 +130,7 @@ async function seed(): Promise<void> {
     const [superAdminRole] = await tx
       .select()
       .from(roles)
-      .where(eq(roles.code, SUPER_ADMIN_ROLE))
+      .where(eq(roles.code, superAdminRoleCode))
       .limit(1);
 
     if (!superAdminRole) {
@@ -195,9 +208,9 @@ async function seed(): Promise<void> {
   console.log("\n========================================");
   console.log("AUTHENTICATION SEED COMPLETED");
   console.log("========================================");
-  console.log(`Name        : ${SUPER_ADMIN_NAME}`);
-  console.log(`Email       : ${SUPER_ADMIN_EMAIL}`);
-  console.log(`Role        : ${SUPER_ADMIN_ROLE}`);
+  console.log(`Name        : ${superAdminName}`);
+  console.log(`Email       : ${superAdminEmail}`);
+  console.log(`Role        : ${superAdminRoleCode}`);
   console.log(`Category    : ADMIN_IT`);
   console.log(`Scope       : Organisation`);
   console.log(`Permissions : *`);
