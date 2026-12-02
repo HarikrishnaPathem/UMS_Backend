@@ -1,17 +1,12 @@
 import type { Server } from "node:http";
 
 import { app } from "./app.js";
-
 import { env } from "./config/env.js";
-
 import { logger } from "./config/logger.js";
-
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
-
 import { connectRedis, disconnectRedis } from "./config/redis.js";
 
 let server: Server | undefined;
-
 let isShuttingDown = false;
 
 async function startServer(): Promise<void> {
@@ -47,20 +42,12 @@ async function startServer(): Promise<void> {
 
     server = httpServer;
 
-    httpServer.on("error", (error) => {
+    httpServer.on("error", (error: Error) => {
       logger.fatal({ err: error }, "HTTP server error");
-
-      void shutdown("SERVER_ERROR", 1);
-    });
-
-    server.on("error", (error) => {
-      logger.fatal({ err: error }, "HTTP server error");
-
       void shutdown("SERVER_ERROR", 1);
     });
   } catch (error) {
     logger.fatal({ err: error }, "Failed to start UMS Backend");
-
     await shutdown("STARTUP_ERROR", 1);
   }
 }
@@ -81,12 +68,13 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
   timeout.unref();
 
   try {
-    if (server?.listening) {
+    const currentServer = server;
+
+    if (currentServer?.listening) {
       await new Promise<void>((resolve, reject) => {
-        server?.close((error) => {
+        currentServer.close((error) => {
           if (error) {
             reject(error);
-
             return;
           }
 
@@ -96,17 +84,14 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     }
 
     await disconnectRedis();
-
     await disconnectDatabase();
 
     clearTimeout(timeout);
 
     logger.info("Backend shutdown completed");
-
     process.exit(exitCode);
   } catch (error) {
     logger.error({ err: error }, "Shutdown failed");
-
     process.exit(1);
   }
 }
