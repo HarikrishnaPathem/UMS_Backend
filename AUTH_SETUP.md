@@ -39,6 +39,33 @@ is not a read-only schema validation command.
 
 At minimum, configure `DATABASE_URL`, `FRONTEND_URL`, `AUTH_JWT_SECRET`, and
 `AUTH_OTP_SECRET`. JWT and OTP secrets must each be at least 32 characters.
-When `AUTH_EMAIL_MODE=smtp`, configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-`SMTP_PASSWORD`, and `SMTP_FROM`. Configure `AUTH_RP_ID` and `AUTH_ORIGIN` for
-the deployed passkey origin.
+`AUTH_EMAIL_PROVIDER` defaults to `mock` for local development. Mock delivery
+is rejected outside development.
+
+## Resend email delivery
+
+For Render Free, set `AUTH_EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, and
+`RESEND_FROM` in the Render environment. Create the API key in Resend and
+verify the sender domain in Resend before using a sender address on that
+domain. Do not put a real key in `.env.example` or commit it to source control.
+
+Resend sends through its HTTPS API, so this mode does not require outbound SMTP
+ports 465 or 587. Application email content and OTP delivery use the same
+service interface.
+
+Run the mocked email tests locally with `npm test`; they do not contact Resend.
+For a live Render check, set the three Resend variables in the Render
+environment, deploy, and request an OTP for an active test account through
+`POST /api/v1/auth/otp/send`. Confirm delivery in Resend's dashboard. The
+application logs provider diagnostics and message IDs, not OTP values or email
+contents.
+
+## Restoring SMTP later
+
+The Nodemailer transporter and SMTP variables are retained. To restore Gmail
+SMTP, set `AUTH_EMAIL_PROVIDER=smtp` and configure `SMTP_HOST`, `SMTP_PORT`,
+`SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM`. SMTP transport creation and
+verification are disabled in Resend and mock modes. `AUTH_EMAIL_MODE` remains a
+legacy fallback only when `AUTH_EMAIL_PROVIDER` is not set.
+
+Configure `AUTH_RP_ID` and `AUTH_ORIGIN` for the deployed passkey origin.
